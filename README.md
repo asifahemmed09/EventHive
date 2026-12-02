@@ -2,6 +2,12 @@
 
 EventHive is a TypeScript and Express REST API for managing community events, attendee bookings, and ticket availability. It uses PostgreSQL for persistent storage and JWT-based authentication with attendee and organizer roles.
 
+## Deployment and interview
+
+- **Live API:** [https://eventhive-kappa-ashen.vercel.app/](https://eventhive-kappa-ashen.vercel.app/)
+- **Interview video:** [Google Drive video](https://drive.google.com/file/d/1t6C1HSj3SgAUPuC7ASmLMkDncUYwFX3A/view?usp=sharing)
+- **API base URL:** `https://eventhive-kappa-ashen.vercel.app/api/v1`
+
 ## Features
 
 - Sign up and log in as an attendee or organizer
@@ -22,26 +28,23 @@ EventHive is a TypeScript and Express REST API for managing community events, at
 ## Prerequisites
 
 - Node.js 22.x or 24.x and npm
-- A running PostgreSQL database and a connection URL
+- A PostgreSQL database hosted on NeonDB, Supabase, Aiven, or another PostgreSQL provider
 
 ## Getting started
 
-1. Install dependencies:
+1. Install dependencies from the project root:
 
    ```bash
-   npm install
+   npm ci
    ```
 
-2. Create a `.env` file in the project root:
+2. Copy `.env.example` to `.env` and set your database URL and a private JWT secret:
 
-   ```env
-   PORT=3000
-   DATABASE_URL=postgresql://username:password@localhost:5432/eventhive
-   JWT_SECRET=replace-with-a-long-random-secret
-   JWT_EXPIRES_IN=1d
+   ```powershell
+   Copy-Item .env.example .env
    ```
 
-   Replace the database URL with your PostgreSQL credentials and database name. Keep `.env` private; it is excluded from version control.
+   Keep `.env` private; it is excluded from version control. Use your provider's PostgreSQL connection string for `DATABASE_URL`.
 
 3. Start the development server:
 
@@ -49,45 +52,111 @@ EventHive is a TypeScript and Express REST API for managing community events, at
    npm run dev
    ```
 
-   On startup, EventHive connects to PostgreSQL, creates the required tables and triggers if needed, and starts the API on the configured port.
+   On startup, EventHive connects to PostgreSQL and creates the required tables and triggers if needed. The API listens on the configured `PORT`.
+
+4. Build and run the production bundle:
+
+   ```bash
+   npm run build
+   npm start
+   ```
 
 ## API
 
-All routes are prefixed with `/api/v1`. Protected routes accept the JWT in either authorization-header format:
+Local API base URL: `http://localhost:3000/api/v1`. All routes are prefixed with `/api/v1`. Send JSON request bodies with `Content-Type: application/json`.
+
+Protected routes accept the JWT in either authorization-header format:
 
 ```http
 Authorization: Bearer <token>
 Authorization: <token>
 ```
 
+Successful responses use this envelope:
+
+```json
+{
+  "success": true,
+  "message": "Description of the result",
+  "data": {}
+}
+```
+
+Errors return `success: false` and a `message`; validation errors may also include an `errors` field.
+
 ### Authentication
 
-| Method | Path | Access | Description |
-| --- | --- | --- | --- |
-| `POST` | `/auth/signup` | Public | Register an attendee or organizer. Role defaults to `attendee`. |
-| `POST` | `/auth/login` | Public | Log in and receive a JWT. |
+| Method | Path | Access | Success status | Description |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/auth/signup` | Public | `201` | Register an attendee or organizer. |
+| `POST` | `/api/v1/auth/login` | Public | `200` | Log in and receive a JWT and user details. |
+
+Signup body (`role` is optional and defaults to `attendee`):
+
+```json
+{
+  "name": "Alex Example",
+  "email": "alex@example.com",
+  "password": "secure-password",
+  "role": "attendee"
+}
+```
+
+Login body:
+
+```json
+{
+  "email": "alex@example.com",
+  "password": "secure-password"
+}
+```
+
+Login response `data` contains `token` and `user` (`id`, `name`, `email`, and `role`). Signup returns the created user without the password.
 
 ### Events
 
-| Method | Path | Access | Description |
-| --- | --- | --- | --- |
-| `GET` | `/events` | Public | List events. Optionally search titles and descriptions with `?search=<term>`. |
-| `GET` | `/events/:id` | Public | Get an event and its organizer details. |
-| `POST` | `/events` | Organizer | Create an event. |
-| `PATCH` | `/events/:id` | Event's organizer | Update an event. |
-| `DELETE` | `/events/:id` | Event's organizer | Delete an event if it has no confirmed bookings. |
+| Method | Path | Access | Success status | Description |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/events` | Public | `200` | List events; optionally search titles and descriptions with `?search=<term>`. |
+| `GET` | `/api/v1/events/:id` | Public | `200` | Get one event, including organizer details. |
+| `POST` | `/api/v1/events` | Organizer | `201` | Create an event. |
+| `PATCH` | `/api/v1/events/:id` | Event's organizer | `200` | Update one or more event fields. |
+| `DELETE` | `/api/v1/events/:id` | Event's organizer | `200` | Delete an event if it has no confirmed bookings. |
+
+Create-event body:
+
+```json
+{
+  "title": "Community Night",
+  "description": "An evening of local music and food.",
+  "category": "Community",
+  "date": "2027-01-15T18:00:00.000Z",
+  "location": "City Hall",
+  "total_seats": 100,
+  "price": 12.5
+}
+```
+
+`date` must be an ISO datetime; `total_seats` must be a positive integer; `price` must be non-negative. `PATCH` accepts any non-empty subset of these fields. Event responses include the event fields, including `available_seats`, `organizer_id`, `created_at`, and `updated_at`. `GET /api/v1/events/:id` also returns an `organizer` object with `id`, `name`, and `email`.
 
 ### Bookings
 
-| Method | Path | Access | Description |
-| --- | --- | --- | --- |
-| `POST` | `/bookings` | Authenticated user | Book tickets for an event. Organizers cannot book their own events. |
-| `GET` | `/bookings` | Authenticated user | List the current user's bookings. |
-| `PATCH` | `/bookings/:id/cancel` | Booking owner | Cancel a booking and return its tickets to the event's available seats. |
+| Method | Path | Access | Success status | Description |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/bookings` | Authenticated user | `201` | Book tickets. Organizers cannot book their own events. |
+| `GET` | `/api/v1/bookings` | Authenticated user | `200` | List the current user's bookings. |
+| `PATCH` | `/api/v1/bookings/:id/cancel` | Booking owner | `200` | Cancel a booking and return its tickets to the event's available seats. |
 
-Request bodies are JSON. Signup accepts `name`, `email`, `password`, and optional `role` (`attendee` or `organizer`). Login accepts `email` and `password`. Event creation accepts `title`, `description`, `category`, an ISO datetime `date`, `location`, positive integer `total_seats`, and non-negative `price`. Booking accepts a positive integer `event_id` and `tickets_booked`.
+Booking body:
 
-API responses use a consistent JSON envelope containing `success`, `message`, and (when applicable) `data`.
+```json
+{
+  "event_id": 1,
+  "tickets_booked": 2
+}
+```
+
+Both fields must be positive integers. Booking-list `data` is an array of bookings with `id`, nested event details (`id`, `title`, `date`, `location`), `tickets_booked`, `total_price`, `status`, and `created_at`.
 
 ## Database integrity
 
