@@ -7,6 +7,7 @@ import express, {
 import sendResponse from "./utils/sendResponse";
 import errorHandler from "./middleware/errorHandler.middleware";
 import { authRouter } from "./modules/auth/auth.route";
+import { eventRouter } from "./modules/event/event.route";
 
 //* application instance
 const app: Application = express();
@@ -17,6 +18,7 @@ app.use(express.urlencoded({ extended: true }));
 
 //* routes
 app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/events", eventRouter);
 
 
 //* 404 route handler
