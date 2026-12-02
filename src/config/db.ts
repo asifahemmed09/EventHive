@@ -49,6 +49,30 @@ export const initDB = async () => {
   `);
 
   await pool.query(`
+    CREATE OR REPLACE FUNCTION set_booking_total_price()
+    RETURNS TRIGGER AS $$
+    BEGIN
+      SELECT price * NEW.tickets_booked
+      INTO NEW.total_price
+      FROM events
+      WHERE id = NEW.event_id;
+
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql
+  `);
+
+  await pool.query(`
+    DROP TRIGGER IF EXISTS set_booking_total_price ON bookings
+  `);
+  await pool.query(`
+    CREATE TRIGGER set_booking_total_price
+    BEFORE INSERT ON bookings
+    FOR EACH ROW
+    EXECUTE FUNCTION set_booking_total_price()
+  `);
+
+  await pool.query(`
     ALTER TABLE events DROP CONSTRAINT IF EXISTS events_organizer_id_key
   `);
 

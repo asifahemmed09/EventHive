@@ -9,6 +9,9 @@
   "author": "Asif Ahemmed Rahi",
   "license": "ISC",
   "type": "module",
+  "engines": {
+    "node": ">=22 <23 || >=24 <25"
+  },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2"

@@ -5,11 +5,24 @@ dotenv.config({
   path: path.resolve(process.cwd(), ".env"),
 });
 
-const config = {
-    port: process.env.PORT,
-    database_url: process.env.DATABASE_URL as string,
-    jwt_secret: process.env.JWT_SECRET as string,
-    jwt_expires_in: process.env.JWT_EXPIRES_IN as string
+const requiredEnv = (name: string): string => {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+};
+
+const port = Number(requiredEnv("PORT"));
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error("PORT must be an integer between 1 and 65535");
 }
 
-export default config
+const config = {
+  port,
+  database_url: requiredEnv("DATABASE_URL"),
+  jwt_secret: requiredEnv("JWT_SECRET"),
+  jwt_expires_in: requiredEnv("JWT_EXPIRES_IN"),
+};
+
+export default config;

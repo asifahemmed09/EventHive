@@ -1,4 +1,5 @@
 import { pool } from "../../config/db";
+import type { UserRole } from "../../types";
 import AppError from "../../utils/AppError";
 
 interface CreateEventInput {
@@ -74,80 +75,117 @@ const getEventById = async (id: number) => {
 const updateEvent = async (
   id: number,
   organizerId: number,
+  role: UserRole,
   input: UpdateEventInput,
 ) => {
-  const eventResult = await pool.query("SELECT * FROM events WHERE id = $1", [
-    id,
-  ]);
-  if (!eventResult.rows[0]) throw new AppError("Event not found", 404);
-  const event = eventResult.rows[0];
-  if (event.organizer_id !== organizerId) throw new AppError("Forbidden", 403);
-
-  const fields: string[] = [];
-  const values: unknown[] = [];
-  let position = 1;
-
-  for (const key of [
-    "title",
-    "description",
-    "category",
-    "date",
-    "location",
-    "price",
-  ] as const) {
-    if (input[key] !== undefined) {
-      fields.push(`${key} = $${position++}`);
-      values.push(input[key]);
-    }
-  }
-
-  if (input.total_seats !== undefined) {
-    const soldResult = await pool.query(
-      "SELECT COALESCE(SUM(tickets_booked), 0) AS sold FROM bookings WHERE event_id = $1 AND status = 'confirmed'",
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const eventResult = await client.query(
+      "SELECT * FROM events WHERE id = $1 FOR UPDATE",
       [id],
     );
-    const sold = Number(soldResult.rows[0].sold);
-    const available = input.total_seats - sold;
-    if (available < 0)
-      throw new AppError("Total seats cannot be lower than tickets sold", 400);
+    if (!eventResult.rows[0]) throw new AppError("Event not found", 404);
+    const event = eventResult.rows[0];
+    if (role !== "organizer" || event.organizer_id !== organizerId) {
+      throw new AppError("Forbidden", 403);
+    }
 
-    fields.push(
-      `total_seats = $${position++}`,
-      `available_seats = $${position++}`,
+    const fields: string[] = [];
+    const values: unknown[] = [];
+    let position = 1;
+
+    for (const key of [
+      "title",
+      "description",
+      "category",
+      "date",
+      "location",
+      "price",
+    ] as const) {
+      if (input[key] !== undefined) {
+        fields.push(`${key} = $${position++}`);
+        values.push(input[key]);
+      }
+    }
+
+    if (input.total_seats !== undefined) {
+      const soldResult = await client.query(
+        "SELECT COALESCE(SUM(tickets_booked), 0) AS sold FROM bookings WHERE event_id = $1 AND status = 'confirmed'",
+        [id],
+      );
+      const sold = Number(soldResult.rows[0].sold);
+      const available = input.total_seats - sold;
+      if (available < 0) {
+        throw new AppError(
+          "Total seats cannot be lower than tickets sold",
+          400,
+        );
+      }
+
+      fields.push(
+        `total_seats = $${position++}`,
+        `available_seats = $${position++}`,
+      );
+      values.push(input.total_seats, available);
+    }
+
+    fields.push("updated_at = NOW()");
+    values.push(id);
+    const result = await client.query(
+      `UPDATE events SET ${fields.join(", ")} WHERE id = $${position} RETURNING *`,
+      values,
     );
-    values.push(input.total_seats, available);
+    await client.query("COMMIT");
+    return result.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
   }
-
-  fields.push(`updated_at = NOW()`);
-  values.push(id);
-  const result = await pool.query(
-    `UPDATE events SET ${fields.join(", ")} WHERE id = $${position} RETURNING *`,
-    values,
-  );
-  return result.rows[0];
 };
 
-const deleteEvent = async (id: number, organizerId: number) => {
-  const eventResult = await pool.query("SELECT * FROM events WHERE id = $1", [
-    id,
-  ]);
-  if (!eventResult.rows[0]) throw new AppError("Event not found", 404);
-  if (eventResult.rows[0].organizer_id !== organizerId)
-    throw new AppError("Forbidden", 403);
-
-  const bookingResult = await pool.query(
-    "SELECT id FROM bookings WHERE event_id = $1 AND status = 'confirmed' LIMIT 1",
-    [id],
-  );
-  if (bookingResult.rows.length > 0) {
-    throw new AppError(
-      "Event cannot be deleted because it has confirmed bookings",
-      400,
+const deleteEvent = async (
+  id: number,
+  organizerId: number,
+  role: UserRole,
+) => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const eventResult = await client.query(
+      "SELECT * FROM events WHERE id = $1 FOR UPDATE",
+      [id],
     );
-  }
+    if (!eventResult.rows[0]) throw new AppError("Event not found", 404);
+    if (
+      role !== "organizer" ||
+      eventResult.rows[0].organizer_id !== organizerId
+    ) {
+      throw new AppError("Forbidden", 403);
+    }
 
-  await pool.query("DELETE FROM events WHERE id = $1", [id]);
-  return null;
+    const bookingResult = await client.query(
+      "SELECT id FROM bookings WHERE event_id = $1 AND status = 'confirmed' LIMIT 1",
+      [id],
+    );
+    if (bookingResult.rows.length > 0) {
+      throw new AppError(
+        "Event cannot be deleted because it has confirmed bookings",
+        400,
+      );
+    }
+
+    await client.query("DELETE FROM events WHERE id = $1", [id]);
+    await client.query("COMMIT");
+    return null;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 export const eventService = {

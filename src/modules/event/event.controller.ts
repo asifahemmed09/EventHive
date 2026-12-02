@@ -51,6 +51,7 @@ const updateEvent = async (req: Request, res: Response, next: NextFunction) => {
     const data = await eventService.updateEvent(
       Number(req.params.id),
       req.user!.id,
+      req.user!.role,
       req.body,
     );
     sendResponse(res, {
@@ -66,7 +67,11 @@ const updateEvent = async (req: Request, res: Response, next: NextFunction) => {
 
 const deleteEvent = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    await eventService.deleteEvent(Number(req.params.id), req.user!.id);
+    await eventService.deleteEvent(
+      Number(req.params.id),
+      req.user!.id,
+      req.user!.role,
+    );
     sendResponse(res, {
       statusCode: 200,
       success: true,

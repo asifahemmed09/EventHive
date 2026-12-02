@@ -23,14 +23,14 @@ router.get("/", eventController.getEvents);
 router.get("/:id", validateParams(positiveIdSchema), eventController.getEvent);
 router.patch(
   "/:id",
-  auth("organizer"),
+  auth(),
   validateParams(positiveIdSchema),
   validateBody(updateEventSchema),
   eventController.updateEvent,
 );
 router.delete(
   "/:id",
-  auth("organizer"),
+  auth(),
   validateParams(positiveIdSchema),
   eventController.deleteEvent,
 );
