@@ -6,9 +6,17 @@ import express, {
 } from "express";
 import sendResponse from "./utils/sendResponse";
 import errorHandler from "./middleware/errorHandler.middleware";
+import { authRouter } from "./modules/auth/auth.route";
 
 //* application instance
 const app: Application = express();
+
+//* middleware
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+//* routes
+app.use("/api/v1/auth", authRouter);
 
 
 //* 404 route handler
